@@ -1,5 +1,6 @@
 package com.example.domain.analyzer
 
+import android.net.wifi.WifiInfo
 import com.example.domain.model.ChannelCongestionInfo
 import com.example.domain.model.ChannelRecommendation
 import com.example.domain.model.PassphraseAuditResult
@@ -44,6 +45,32 @@ object WifiTelemetryAnalyzer {
       rssiDbm >= -78 -> SignalQuality.FAIR
       else -> SignalQuality.WEAK
     }
+
+  fun parseSecurityType(securityTypes: IntArray?, capabilities: String): WifiSecurityType {
+    if (securityTypes != null && securityTypes.isNotEmpty()) {
+      when {
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_SAE) ||
+          securityTypes.contains(WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE_192_BIT) ||
+          securityTypes.contains(WifiInfo.SECURITY_TYPE_EAP_WPA3_ENTERPRISE) ->
+          return WifiSecurityType.WPA3
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_OWE) ->
+          return WifiSecurityType.OWE
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_EAP) ->
+          return WifiSecurityType.EAP
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_PSK) ->
+          return if (capabilities.uppercase().contains("WPA2") || capabilities.uppercase().contains("RSN")) {
+            WifiSecurityType.WPA2
+          } else {
+            parseSecurityType(capabilities)
+          }
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_WEP) ->
+          return WifiSecurityType.WEP
+        securityTypes.contains(WifiInfo.SECURITY_TYPE_OPEN) ->
+          return WifiSecurityType.OPEN
+      }
+    }
+    return parseSecurityType(capabilities)
+  }
 
   fun parseSecurityType(capabilities: String): WifiSecurityType {
     val upper = capabilities.uppercase()
@@ -228,6 +255,29 @@ object WifiTelemetryAnalyzer {
       checks = checks,
       warnings = warnings,
     )
+  }
+
+  fun isValidWpaPassphrase(passphrase: String): Boolean {
+    if (passphrase.length in 8..63) return true
+    if (passphrase.length == 64) {
+      return passphrase.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+    }
+    return false
+  }
+
+  /**
+   * Uses WPA3 (SAE) only when the AP strictly advertises SAE without WPA2-PSK fallback.
+   * For transition-mode APs (`[WPA2-PSK+SAE-CCMP]`), preferring WPA2-PSK avoids SAE handshake
+   * failures on devices or routers with mixed-mode compatibility issues.
+   */
+  fun shouldUseWpa3Passphrase(
+    securityType: WifiSecurityType,
+    capabilitiesRaw: String = "",
+  ): Boolean {
+    if (securityType != WifiSecurityType.WPA3) return false
+    val upper = capabilitiesRaw.uppercase()
+    if (upper.isBlank()) return true
+    return !upper.contains("PSK")
   }
 
   private fun hasSequentialRun(input: String): Boolean {

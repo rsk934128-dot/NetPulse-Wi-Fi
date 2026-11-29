@@ -61,12 +61,15 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.analyzer.WifiTelemetryAnalyzer
+import com.example.domain.model.BatterySaverMode
 import com.example.domain.model.ConnectionUiState
 import com.example.domain.model.ScanFilter
 import com.example.domain.model.WifiNetworkInfo
 import com.example.domain.model.WifiSecurityType
 import com.example.ui.WifiAnalyzerUiState
 import com.example.ui.components.ActiveConnectionHeroCard
+import com.example.ui.components.BatterySaverCard
 import com.example.ui.components.SecurityBadge
 import com.example.ui.components.WifiNetworkCard
 import com.example.ui.components.securityColorForLevel
@@ -88,6 +91,7 @@ fun ScannerScreen(
   onConnectSingleNetwork: (String?) -> Unit,
   onReleaseRequestedNetwork: () -> Unit,
   onTriggerScan: () -> Unit,
+  onSelectBatteryMode: (BatterySaverMode) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   LazyColumn(
@@ -99,6 +103,13 @@ fun ScannerScreen(
       ActiveConnectionHeroCard(
         activeConnection = state.activeConnection,
         onOpenWifiSettings = onOpenWifiSettings,
+      )
+    }
+
+    item(key = "battery_saver") {
+      BatterySaverCard(
+        state = state.batterySaverState,
+        onSelectMode = onSelectBatteryMode,
       )
     }
 
@@ -459,6 +470,8 @@ private fun NetworkDetailSheetContent(
       val needsPassphrase =
         network.securityType != WifiSecurityType.OPEN &&
           network.securityType != WifiSecurityType.OWE
+      val isPassphraseValid =
+        !needsPassphrase || WifiTelemetryAnalyzer.isValidWpaPassphrase(passphrase)
 
       if (needsPassphrase) {
         OutlinedTextField(
@@ -467,6 +480,19 @@ private fun NetworkDetailSheetContent(
           modifier = Modifier.fillMaxWidth().testTag("connect_passphrase_input"),
           label = { Text(stringResource(R.string.connect_password_label)) },
           placeholder = { Text(stringResource(R.string.connect_password_hint)) },
+          isError = passphrase.isNotEmpty() && !isPassphraseValid,
+          supportingText = {
+            if (passphrase.isNotEmpty()) {
+              Text(
+                text =
+                  if (isPassphraseValid) {
+                    stringResource(R.string.connect_password_valid_hint, passphrase.length)
+                  } else {
+                    stringResource(R.string.connect_password_length_hint, passphrase.length)
+                  }
+              )
+            }
+          },
           singleLine = true,
           visualTransformation =
             if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
@@ -501,6 +527,18 @@ private fun NetworkDetailSheetContent(
             )
           }
         }
+        is ConnectionUiState.Saved -> {
+          Text(
+            text =
+              if (connectionState.alreadyExists) {
+                stringResource(R.string.connect_status_already_exists, connectionState.ssid)
+              } else {
+                stringResource(R.string.connect_status_saved, connectionState.ssid)
+              },
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (connectionState.alreadyExists) AmberCaution else EmeraldSignal,
+          )
+        }
         is ConnectionUiState.Connected -> {
           Text(
             text = stringResource(R.string.connect_status_connected, connectionState.ssid),
@@ -524,9 +562,7 @@ private fun NetworkDetailSheetContent(
       ) {
         Button(
           onClick = { onConnect(if (needsPassphrase) passphrase else null) },
-          enabled =
-            connectionState !is ConnectionUiState.Connecting &&
-              (!needsPassphrase || passphrase.isNotEmpty()),
+          enabled = connectionState !is ConnectionUiState.Connecting && isPassphraseValid,
           modifier =
             Modifier.weight(1f).minimumInteractiveComponentSize().testTag("connect_single_network_button"),
         ) {
@@ -544,6 +580,15 @@ private fun NetworkDetailSheetContent(
             modifier = Modifier.minimumInteractiveComponentSize().testTag("release_network_button"),
           ) {
             Text(text = stringResource(R.string.disconnect_button))
+          }
+        } else if (connectionState is ConnectionUiState.Failed ||
+          (connectionState is ConnectionUiState.Saved && connectionState.alreadyExists)
+        ) {
+          OutlinedButton(
+            onClick = onOpenWifiSettings,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("detail_fallback_wifi_settings"),
+          ) {
+            Text(text = stringResource(R.string.open_wifi_settings))
           }
         }
       }

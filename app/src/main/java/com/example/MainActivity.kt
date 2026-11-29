@@ -28,9 +28,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Radar
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
@@ -38,6 +42,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -52,6 +57,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -66,6 +74,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.domain.model.AppTab
 import com.example.ui.WifiAnalyzerViewModel
 import com.example.ui.screens.ChannelsScreen
+import com.example.ui.screens.DiscoveryScreen
+import com.example.ui.screens.ExportTelemetrySheet
+import com.example.ui.screens.QrWifiScannerDialog
 import com.example.ui.screens.ScannerScreen
 import com.example.ui.screens.SecurityScreen
 import com.example.ui.theme.NetPulseTheme
@@ -86,8 +97,11 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun NetPulseApp(viewModel: WifiAnalyzerViewModel = viewModel()) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val exportStatus by viewModel.exportStatus.collectAsStateWithLifecycle()
   val context = LocalContext.current
   val lifecycleOwner = LocalLifecycleOwner.current
+  var showQrScanner by rememberSaveable { mutableStateOf(false) }
+  var showExportSheet by rememberSaveable { mutableStateOf(false) }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(
@@ -95,6 +109,19 @@ fun NetPulseApp(viewModel: WifiAnalyzerViewModel = viewModel()) {
     ) {
       viewModel.refreshPermissionsAndScan()
     }
+
+  val addWifiLauncher =
+    rememberLauncherForActivityResult(
+      contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+      viewModel.handleAddNetworkResult(result.resultCode, result.data)
+    }
+
+  LaunchedEffect(viewModel) {
+    viewModel.pendingAddNetworkRequests.collect { request ->
+      addWifiLauncher.launch(request.intent)
+    }
+  }
 
   val requestRequiredPermissions: () -> Unit = {
     val perms =
@@ -191,6 +218,30 @@ fun NetPulseApp(viewModel: WifiAnalyzerViewModel = viewModel()) {
               }
             },
             actions = {
+              IconButton(
+                onClick = {
+                  viewModel.clearExportStatus()
+                  showExportSheet = true
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("open_export_sheet_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.IosShare,
+                  contentDescription = stringResource(R.string.action_export_telemetry),
+                )
+              }
+              IconButton(
+                onClick = {
+                  viewModel.resetConnectionState()
+                  showQrScanner = true
+                },
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("open_qr_scanner_button"),
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.QrCodeScanner,
+                  contentDescription = stringResource(R.string.action_scan_qr),
+                )
+              }
               FilledTonalButton(
                 onClick = {
                   if (!uiState.hardwareStatus.hasScanPermission) {
@@ -260,18 +311,71 @@ fun NetPulseApp(viewModel: WifiAnalyzerViewModel = viewModel()) {
                   onConnectSingleNetwork = viewModel::connectToSelectedNetwork,
                   onReleaseRequestedNetwork = viewModel::releaseRequestedNetwork,
                   onTriggerScan = viewModel::refreshPermissionsAndScan,
+                  onSelectBatteryMode = viewModel::setBatterySaverMode,
                 )
-              AppTab.CHANNELS -> ChannelsScreen(state = uiState)
+              AppTab.CHANNELS ->
+                ChannelsScreen(
+                  state = uiState,
+                  onPingTargetChange = viewModel::updatePingTargetHost,
+                  onTogglePing = viewModel::togglePingMonitor,
+                  onSetAlertsEnabled = viewModel::setAlertsEnabled,
+                  onLatencyThresholdChange = viewModel::setLatencyAlertThreshold,
+                  onPacketLossThresholdChange = viewModel::setPacketLossAlertThreshold,
+                  onUnsecuredWifiToggle = viewModel::setAlertOnUnsecuredWifi,
+                  onDisconnectToggle = viewModel::setAlertOnDisconnect,
+                  onClearAlerts = viewModel::clearRecentAlerts,
+                )
+              AppTab.DISCOVERY ->
+                DiscoveryScreen(
+                  state = uiState,
+                  onStartScan = viewModel::startLanScan,
+                  onStopScan = viewModel::stopLanScan,
+                  onSelectFilter = viewModel::selectLanFilter,
+                  onOpenWifiSettings = openWifiSettings,
+                )
               AppTab.SECURITY ->
                 SecurityScreen(
                   state = uiState,
                   onPassphraseChange = viewModel::updateCandidatePassphrase,
+                  onGeneratorConfigChange = viewModel::updateGeneratorConfig,
+                  onGeneratePassphrase = viewModel::generateStrongPassphrase,
+                  onSaveAndConnect = viewModel::connectConfiguredNetwork,
+                  onRegisterSuggestion = viewModel::registerAutoConnectSuggestion,
+                  onClearSuggestions = viewModel::clearAutoConnectSuggestions,
+                  onOpenWifiSettings = openWifiSettings,
                 )
             }
           }
         }
       }
     }
+  }
+
+  if (showQrScanner) {
+    QrWifiScannerDialog(
+      connectionState = uiState.connectionState,
+      onJoinNetwork = viewModel::connectFromQr,
+      onResetConnectionState = viewModel::resetConnectionState,
+      onOpenWifiSettings = openWifiSettings,
+      onDismiss = {
+        showQrScanner = false
+        viewModel.resetConnectionState()
+      },
+    )
+  }
+
+  if (showExportSheet) {
+    val snapshot = androidx.compose.runtime.remember(uiState) { viewModel.buildExportSnapshot() }
+    ExportTelemetrySheet(
+      snapshot = snapshot,
+      exportStatus = exportStatus,
+      onShareReport = viewModel::shareTelemetryReport,
+      onSaveToUri = viewModel::saveTelemetryToUri,
+      onDismiss = {
+        showExportSheet = false
+        viewModel.clearExportStatus()
+      },
+    )
   }
 }
 
@@ -281,6 +385,7 @@ private fun TabIcon(tab: AppTab, selected: Boolean) {
     when (tab) {
       AppTab.SCANNER -> if (selected) Icons.Filled.Radar else Icons.Outlined.Radar
       AppTab.CHANNELS -> if (selected) Icons.Filled.BarChart else Icons.Outlined.BarChart
+      AppTab.DISCOVERY -> if (selected) Icons.Filled.Devices else Icons.Outlined.Devices
       AppTab.SECURITY -> if (selected) Icons.Filled.Shield else Icons.Outlined.Shield
     }
   Icon(imageVector = icon, contentDescription = tabLabel(tab))
@@ -291,5 +396,6 @@ private fun tabLabel(tab: AppTab): String =
   when (tab) {
     AppTab.SCANNER -> stringResource(R.string.nav_scanner)
     AppTab.CHANNELS -> stringResource(R.string.nav_channels)
+    AppTab.DISCOVERY -> stringResource(R.string.nav_discovery)
     AppTab.SECURITY -> stringResource(R.string.nav_security)
   }

@@ -19,15 +19,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.BatteryStd
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.LockOpen
 import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -49,6 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.ActiveConnectionInfo
+import com.example.domain.model.BatterySaverMode
+import com.example.domain.model.BatterySaverState
 import com.example.domain.model.SecurityRiskLevel
 import com.example.domain.model.SignalQuality
 import com.example.domain.model.WifiNetworkInfo
@@ -445,5 +454,123 @@ fun TelemetryTag(text: String, modifier: Modifier = Modifier) {
       color = MaterialTheme.colorScheme.onSurfaceVariant,
       modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
     )
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun BatterySaverCard(
+  state: BatterySaverState,
+  onSelectMode: (BatterySaverMode) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val accentColor = if (state.isPowerSavingActive) AmberCaution else EmeraldSignal
+  val batteryIcon =
+    when {
+      state.devicePower.isCharging -> Icons.Outlined.BatteryChargingFull
+      state.isPowerSavingActive -> Icons.Outlined.BatterySaver
+      else -> Icons.Outlined.BatteryStd
+    }
+  val scanRateText =
+    state.autoScanIntervalMs?.let { "${it / 1000}s auto-scan" } ?: "Auto-scan paused"
+  val pollRateText = "${state.rssiPollIntervalMs / 1000}s RSSI poll"
+
+  Surface(
+    modifier = modifier.fillMaxWidth().testTag("battery_saver_card"),
+    shape = MaterialTheme.shapes.medium,
+    color = MaterialTheme.colorScheme.surfaceContainer,
+    border =
+      BorderStroke(
+        width = 1.dp,
+        color =
+          if (state.isPowerSavingActive) AmberCaution.copy(alpha = 0.5f)
+          else MaterialTheme.colorScheme.outlineVariant,
+      ),
+  ) {
+    Column(
+      modifier = Modifier.padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          modifier = Modifier.weight(1f),
+        ) {
+          Icon(
+            imageVector = batteryIcon,
+            contentDescription = null,
+            tint = accentColor,
+            modifier = Modifier.size(20.dp),
+          )
+          Column {
+            Text(
+              text = stringResource(R.string.battery_saver_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+              text = state.reason,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+        }
+
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = accentColor.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+        ) {
+          Text(
+            text =
+              if (state.isPowerSavingActive) stringResource(R.string.battery_saver_active_badge)
+              else stringResource(R.string.battery_saver_normal_badge),
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = accentColor,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        TelemetryTag(
+          text =
+            "${state.devicePower.batteryPercent}%" +
+              if (state.devicePower.isCharging) " ⚡" else "",
+        )
+        TelemetryTag(text = scanRateText)
+        TelemetryTag(text = pollRateText)
+      }
+
+      val options =
+        listOf(
+          BatterySaverMode.AUTO to stringResource(R.string.battery_mode_auto),
+          BatterySaverMode.ALWAYS_ON to stringResource(R.string.battery_mode_on),
+          BatterySaverMode.OFF to stringResource(R.string.battery_mode_off),
+        )
+
+      SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+        options.forEachIndexed { index, (mode, label) ->
+          SegmentedButton(
+            selected = state.mode == mode,
+            onClick = { onSelectMode(mode) },
+            shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .testTag("battery_mode_${mode.name.lowercase()}"),
+          ) {
+            Text(text = label, style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      }
+    }
   }
 }

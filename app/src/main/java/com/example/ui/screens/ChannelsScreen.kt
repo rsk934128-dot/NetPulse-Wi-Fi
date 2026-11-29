@@ -38,7 +38,9 @@ import com.example.R
 import com.example.domain.model.WifiBand
 import com.example.domain.model.WifiNetworkInfo
 import com.example.ui.WifiAnalyzerUiState
+import com.example.ui.components.LatencyMonitorCard
 import com.example.ui.components.RssiHistoryLineChart
+import com.example.ui.components.ThresholdAlertsCard
 import com.example.ui.theme.AmberCaution
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
@@ -48,6 +50,14 @@ import com.example.ui.theme.VioletSpectrum
 @Composable
 fun ChannelsScreen(
   state: WifiAnalyzerUiState,
+  onPingTargetChange: (String) -> Unit,
+  onTogglePing: () -> Unit,
+  onSetAlertsEnabled: (Boolean) -> Unit,
+  onLatencyThresholdChange: (Int) -> Unit,
+  onPacketLossThresholdChange: (Int) -> Unit,
+  onUnsecuredWifiToggle: (Boolean) -> Unit,
+  onDisconnectToggle: (Boolean) -> Unit,
+  onClearAlerts: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val networks24 =
@@ -63,6 +73,30 @@ fun ChannelsScreen(
   ) {
     item(key = "rssi_live_chart") {
       RssiHistoryLineChart(samples = state.rssiHistory)
+    }
+
+    item(key = "latency_ping_monitor") {
+      LatencyMonitorCard(
+        pingState = state.pingState,
+        gatewayAddress = state.activeConnection?.gatewayAddress,
+        onTargetHostChange = onPingTargetChange,
+        onToggleMonitor = onTogglePing,
+      )
+    }
+
+    item(key = "threshold_alerts") {
+      ThresholdAlertsCard(
+        config = state.alertConfig,
+        recentAlerts = state.recentAlerts,
+        latestLatencyMs = state.pingState.latestLatencyMs,
+        packetLossPercent = state.pingState.packetLossPercent,
+        onSetEnabled = onSetAlertsEnabled,
+        onLatencyThresholdChange = onLatencyThresholdChange,
+        onPacketLossThresholdChange = onPacketLossThresholdChange,
+        onUnsecuredWifiToggle = onUnsecuredWifiToggle,
+        onDisconnectToggle = onDisconnectToggle,
+        onClearAlerts = onClearAlerts,
+      )
     }
 
     item(key = "channel_recommendations") {

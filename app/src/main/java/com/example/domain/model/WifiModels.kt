@@ -41,6 +41,7 @@ enum class ScanFilter {
 enum class AppTab {
   SCANNER,
   CHANNELS,
+  DISCOVERY,
   SECURITY,
 }
 
@@ -70,12 +71,21 @@ data class ActiveConnectionInfo(
   val band: WifiBand,
   val channel: Int?,
   val ipv4Address: String?,
+  val gatewayAddress: String? = null,
+  val subnetPrefixLength: Int? = null,
 )
 
 data class RssiSample(
   val timestampMs: Long,
   val rssiDbm: Int,
   val ssid: String,
+)
+
+data class WifiQrCredentials(
+  val ssid: String,
+  val passphrase: String?,
+  val securityType: WifiSecurityType,
+  val isHidden: Boolean = false,
 )
 
 data class ChannelCongestionInfo(
@@ -119,7 +129,76 @@ sealed interface ConnectionUiState {
 
   data class Connecting(val ssid: String) : ConnectionUiState
 
+  data class Saved(val ssid: String, val alreadyExists: Boolean = false) : ConnectionUiState
+
   data class Connected(val ssid: String) : ConnectionUiState
 
   data class Failed(val ssid: String, val reason: String) : ConnectionUiState
+}
+
+enum class BatterySaverMode {
+  AUTO,
+  ALWAYS_ON,
+  OFF,
+}
+
+data class DevicePowerStatus(
+  val batteryPercent: Int = 100,
+  val isCharging: Boolean = false,
+  val isSystemPowerSaveMode: Boolean = false,
+)
+
+data class BatterySaverState(
+  val mode: BatterySaverMode = BatterySaverMode.AUTO,
+  val devicePower: DevicePowerStatus = DevicePowerStatus(),
+  val isPowerSavingActive: Boolean = false,
+  val autoScanIntervalMs: Long? = 35_000L,
+  val rssiPollIntervalMs: Long = 2_000L,
+  val reason: String = "Normal scanning rate",
+)
+
+data class PingSample(
+  val sequence: Int,
+  val timestampMs: Long,
+  val latencyMs: Int?,
+  val succeeded: Boolean,
+)
+
+data class PingMonitorState(
+  val targetHost: String = "1.1.1.1",
+  val isRunning: Boolean = false,
+  val samples: List<PingSample> = emptyList(),
+  val sentCount: Int = 0,
+  val lostCount: Int = 0,
+  val latestLatencyMs: Int? = null,
+  val avgLatencyMs: Int? = null,
+  val jitterMs: Int? = null,
+  val packetLossPercent: Int = 0,
+  val errorMessage: String? = null,
+)
+
+data class PassphraseGeneratorConfig(
+  val length: Int = 16,
+  val includeUppercase: Boolean = true,
+  val includeLowercase: Boolean = true,
+  val includeNumbers: Boolean = true,
+  val includeSymbols: Boolean = true,
+)
+
+sealed interface AutoConnectSuggestionState {
+  data object Idle : AutoConnectSuggestionState
+
+  data class Active(val ssid: String, val message: String) : AutoConnectSuggestionState
+
+  data class Error(val message: String) : AutoConnectSuggestionState
+}
+
+sealed interface ExportStatus {
+  data object Idle : ExportStatus
+
+  data object Exporting : ExportStatus
+
+  data class Saved(val message: String) : ExportStatus
+
+  data class Error(val message: String) : ExportStatus
 }

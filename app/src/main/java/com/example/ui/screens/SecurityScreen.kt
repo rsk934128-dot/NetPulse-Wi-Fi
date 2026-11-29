@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VpnKey
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,8 +48,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.domain.model.PassphraseGeneratorConfig
 import com.example.domain.model.PassphraseStrength
+import com.example.domain.model.WifiSecurityType
 import com.example.ui.WifiAnalyzerUiState
+import com.example.ui.components.AutoConnectProvisionCard
+import com.example.ui.components.PassphraseGeneratorControls
 import com.example.ui.theme.AmberCaution
 import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.CyanPulse
@@ -58,6 +63,12 @@ import com.example.ui.theme.EmeraldSignal
 fun SecurityScreen(
   state: WifiAnalyzerUiState,
   onPassphraseChange: (String) -> Unit,
+  onGeneratorConfigChange: (PassphraseGeneratorConfig) -> Unit,
+  onGeneratePassphrase: () -> Unit,
+  onSaveAndConnect: (String, WifiSecurityType) -> Unit,
+  onRegisterSuggestion: (String, WifiSecurityType) -> Unit,
+  onClearSuggestions: () -> Unit,
+  onOpenWifiSettings: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
   var showPassphrase by rememberSaveable { mutableStateOf(false) }
@@ -172,6 +183,18 @@ fun SecurityScreen(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
+
+          PassphraseGeneratorControls(
+            config = state.generatorConfig,
+            currentPassphrase = state.candidatePassphrase,
+            onConfigChange = onGeneratorConfigChange,
+            onGenerate = {
+              showPassphrase = true
+              onGeneratePassphrase()
+            },
+          )
+
+          HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
           OutlinedTextField(
             value = state.candidatePassphrase,
@@ -293,6 +316,19 @@ fun SecurityScreen(
           }
         }
       }
+    }
+
+    item(key = "auto_connect_provision") {
+      AutoConnectProvisionCard(
+        candidatePassphrase = state.candidatePassphrase,
+        activeSsid = state.activeConnection?.ssid,
+        connectionState = state.connectionState,
+        suggestionState = state.autoConnectSuggestionState,
+        onSaveAndConnect = onSaveAndConnect,
+        onRegisterSuggestion = onRegisterSuggestion,
+        onClearSuggestions = onClearSuggestions,
+        onOpenWifiSettings = onOpenWifiSettings,
+      )
     }
 
     item(key = "hardening_checklist") {
